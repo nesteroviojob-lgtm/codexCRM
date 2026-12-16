@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, useDeferredValue } from "react";
+import Navigation from "./Navigation";
+import Overview, { type OpenPayments } from "./Overview";
 import PaymentsView from "./PaymentsView";
 import type { PayoutFilter } from "./payouts";
 import type { FormEvent, ReactNode } from "react";
 import {
-  SquaresFour,
   FolderSimple,
-  Wallet,
-  GearSix,
   Plus,
   ArrowUpRight,
   ArrowRight,
@@ -21,12 +20,10 @@ import {
   DownloadSimple,
   UploadSimple,
   ArrowDownLeft,
-  DotsThree,
   ArrowCounterClockwise,
   ArrowSquareOut,
   FileText,
   Info,
-  ChartBar,
   ShieldCheck,
   Trash,
   PencilSimple,
@@ -37,15 +34,12 @@ import {
   bonus,
   dateLabel,
   emptyData,
-  entries,
   findEntry,
   id,
-  incomeForMonth,
   money,
   monthLabel,
   monthOf,
   nextPayday,
-  nextPaymentPlan,
   paidFor,
   overdueEntries,
   parseBackup,
@@ -64,7 +58,6 @@ import type {
   Data,
   DeletedItem,
   Entry,
-  IncomeMode,
   Payment,
   Project,
   Stage,
@@ -72,6 +65,7 @@ import type {
 } from "./domain";
 
 const STORAGE_KEY = "dolya-crm-v1";
+const REDESIGN_KEY = "dolya-crm-before-redesign-v1";
 const LEGACY_BACKUP_KEY = "dolya-crm-before-demo-removal-v1";
 function prepareData(data: Data, raw: string): Data {
   if (data.demo && !localStorage.getItem(LEGACY_BACKUP_KEY))
@@ -83,18 +77,34 @@ const statusLabels: Record<StageStatus, string> = {
   active: "В работе",
   closed: "Закрыт",
 };
-const nav = [
-  { id: "overview", label: "Обзор", icon: SquaresFour },
-  { id: "projects", label: "Проекты", icon: FolderSimple },
-  { id: "payments", label: "Выплаты", icon: Wallet },
-];
 const sum = (values: number[]) => round(values.reduce((a, b) => a + b, 0));
-function readInitial(): { data: Data; error: string } {
+function readInitial(): {
+  data: Data;
+  error: string;
+  persisted?: boolean;
+  snapshot?: boolean;
+  snapshotFailed?: boolean;
+} {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? parseBackup(raw) : emptyData();
+    const data = raw ? prepareData(parsed, raw) : parsed;
+    // Keep an untouched copy on upgrade only. A clean install gets a marker.
+    let snapshot = false;
+    let snapshotFailed = false;
+    try {
+      if (localStorage.getItem(REDESIGN_KEY) === null)
+        localStorage.setItem(REDESIGN_KEY, raw || "");
+      snapshot = Boolean(localStorage.getItem(REDESIGN_KEY));
+    } catch {
+      snapshotFailed = !!raw;
+    }
     return {
-      data: raw ? prepareData(parseBackup(raw), raw) : emptyData(),
+      data,
       error: "",
+      persisted: !!raw && !parsed.demo,
+      snapshot,
+      snapshotFailed,
     };
   } catch {
     return {
@@ -541,185 +551,10 @@ function PaymentForm({
     </Modal>
   );
 }
-function IncomeChart({
-  data,
-  month,
-  currentMonth,
-  onMonth,
-}: {
-  data: Data;
-  month: string;
-  currentMonth: string;
-  onMonth: (m: string) => void;
-}) {
-  const [endMonth, setEndMonth] = useState(month);
-  const [mode, setMode] = useState<IncomeMode>(
-    month > currentMonth ? "plan" : "received",
-  );
-  useEffect(() => {
-    setEndMonth((end) =>
-      month < shiftMonth(end, -5) || month > end ? month : end,
-    );
-    if (month > currentMonth) setMode("plan");
-  }, [month, currentMonth]);
-  const months = Array.from({ length: 6 }, (_, i) =>
-    shiftMonth(endMonth, i - 5),
-  );
-  const values = months.map((m) => incomeForMonth(data, m, mode));
-  const selected =
-    values.find((v) => v.month === month) ?? values[values.length - 1];
-  const max = Math.max(20000, ...values.map((v) => v.total));
-  const ceiling = Math.ceil(max / 20000) * 20000;
-  function move(by: number) {
-    const next = shiftMonth(endMonth, by);
-    setEndMonth(next);
-    if (next > currentMonth) setMode("plan");
-    onMonth(next);
-  }
-  function reset() {
-    setEndMonth(currentMonth);
-    setMode("received");
-    onMonth(currentMonth);
-  }
-  return (
-    <section className="panel income-panel" aria-label="Динамика дохода">
-      <div className="section-header">
-        <div>
-          <h2>Динамика дохода</h2>
-          <p>
-            {mode === "plan"
-              ? "План дохода по датам выплат"
-              : "Фактически получено по датам поступлений"}
-          </p>
-        </div>
-        <ChartBar size={20} className="muted" aria-hidden="true" />
-      </div>
-      <div className="chart-controls">
-        <div className="chart-mode" role="group" aria-label="Режим графика">
-          <button
-            aria-pressed={mode === "received"}
-            onClick={() => setMode("received")}
-          >
-            Получено
-          </button>
-          <button
-            aria-pressed={mode === "plan"}
-            onClick={() => setMode("plan")}
-          >
-            План
-          </button>
-        </div>
-        <div className="chart-period" role="group" aria-label="Период графика">
-          <button
-            className="icon-button"
-            aria-label="Показать предыдущие месяцы"
-            onClick={() => move(-1)}
-          >
-            <CaretLeft size={16} />
-          </button>
-          <span aria-live="polite" aria-atomic="true">
-            {monthLabel(months[0])} — {monthLabel(endMonth)}
-          </span>
-          <button
-            className="icon-button"
-            aria-label="Показать следующие месяцы"
-            onClick={() => move(1)}
-          >
-            <CaretRight size={16} />
-          </button>
-        </div>
-      </div>
-      <div className="chart-legend">
-        <span>
-          <i className="salary-key" />
-          Оклад
-        </span>
-        <span>
-          <i className="bonus-key" />
-          {mode === "plan" ? "Начисленные бонусы" : "Бонусы за проекты"}
-        </span>
-        {mode === "plan" && (
-          <span>
-            <i className="projected-key" />
-            Бонусы в прогнозе
-          </span>
-        )}
-        <span className="chart-unit">₽ / месяц</span>
-      </div>
-      <div className="income-chart">
-        <div className="chart-axis">
-          {[1, 0.5, 0].map((v) => (
-            <span key={v}>{(ceiling * v) / 1000} тыс.</span>
-          ))}
-        </div>
-        <div className="chart-plot">
-          <div className="chart-grid">
-            <i />
-            <i />
-            <i />
-          </div>
-          <div className="chart-columns">
-            {values.map((v) => (
-              <button
-                key={v.month}
-                className={`chart-column ${v.month === month ? "current" : ""}`}
-                onClick={() => onMonth(v.month)}
-                aria-pressed={v.month === month}
-                aria-label={`${monthLabel(v.month)}: ${mode === "plan" ? "план" : "получено"} ${money(v.total)}; оклад ${money(v.salary)}, бонусы ${money(v.bonus)}${v.projectedBonus ? `, из них в прогнозе ${money(v.projectedBonus)}` : ""}`}
-              >
-                <span className="chart-tooltip">
-                  {monthLabel(v.month)}
-                  <strong>{money(v.total)}</strong>
-                  {v.projectedBonus > 0 && (
-                    <small>В прогнозе: {money(v.projectedBonus)}</small>
-                  )}
-                </span>
-                <span
-                  className="bar-stack"
-                  style={{ height: `${(v.total / ceiling) * 100}%` }}
-                  aria-hidden="true"
-                >
-                  <span
-                    className="bar-projected"
-                    style={{ flex: v.projectedBonus }}
-                  />
-                  <span
-                    className="bar-bonus"
-                    style={{ flex: round(v.bonus - v.projectedBonus) }}
-                  />
-                  <span className="bar-salary" style={{ flex: v.salary }} />
-                </span>
-                <span className="chart-month">
-                  {new Intl.DateTimeFormat("ru-RU", { month: "short" })
-                    .format(new Date(`${v.month}-01T12:00:00`))
-                    .replace(".", "")}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="chart-summary" aria-live="polite" aria-atomic="true">
-        <span>
-          {monthLabel(selected.month)} · {mode === "plan" ? "План" : "Получено"}
-        </span>
-        <strong>{money(selected.total)}</strong>
-        <button className="text-button" onClick={reset}>
-          К текущему месяцу
-        </button>
-      </div>
-      <p className="chart-note">
-        {mode === "plan"
-          ? `Включает оклад и бонусы на плановые даты.${selected.projectedBonus > 0 ? ` Из суммы выбранного месяца ${money(selected.projectedBonus)} — за незакрытые этапы.` : ""} Бонусы в прогнозе зависят от закрытия этапов.`
-          : "Показаны фактические поступления. Для ожидаемого дохода выберите «План»."}
-      </p>
-    </section>
-  );
-}
-
 export default function App() {
   const [initial] = useState(readInitial);
   const [data, setData] = useState(initial.data);
+  const saved = useRef(initial.persisted ? initial.data : null);
   const [storageError, setStorageError] = useState(initial.error);
   const [storageLocked, setStorageLocked] = useState(Boolean(initial.error));
   const [route, setRoute] = useState(
@@ -748,9 +583,9 @@ export default function App() {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [projectFilter, setProjectFilter] = useState("active");
+  const [paymentViewId, setPaymentViewId] = useState(0);
   const [paymentTab, setPaymentTab] = useState("expected");
   const [paymentFilter, setPaymentFilter] = useState<PayoutFilter>("all");
-  const [menuOpen, setMenuOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<{
     title: string;
     description: string;
@@ -772,7 +607,6 @@ export default function App() {
   useEffect(() => {
     const listener = () => {
       setRoute(window.location.hash.slice(1) || "overview");
-      setMenuOpen(false);
       setSearch("");
     };
     window.addEventListener("hashchange", listener);
@@ -782,9 +616,10 @@ export default function App() {
     mainRef.current?.focus();
   }, [route]);
   useEffect(() => {
-    if (storageLocked) return;
+    if (storageLocked || saved.current === data) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      saved.current = data;
       setStorageError("");
     } catch {
       setStorageError(
@@ -801,18 +636,6 @@ export default function App() {
   const selectedProject = data.projects.find(
     (p) => p.id === route.split("/")[1],
   );
-  const monthEntries = entries(data, month);
-  const ready = monthEntries.filter((e) => e.eligible);
-  const forecast = sum(monthEntries.map((e) => e.amount));
-  const received = sum(
-    data.payments.filter((p) => monthOf(p.date) === month).map((p) => p.amount),
-  );
-  const toReceive = sum(ready.map((e) => remaining(data, e)));
-  const pipeline = sum(
-    monthEntries.filter((e) => !e.eligible).map((e) => e.amount),
-  );
-  const nextPayment = nextPaymentPlan(data, currentDate);
-  const nextDate = nextPayment.date;
   const overdue = overdueEntries(data);
   const reminders = paymentReminders(data, currentDate);
   const reminderDate = reminders[0]?.date;
@@ -826,9 +649,17 @@ export default function App() {
         (Date.parse(reminderDate) - Date.parse(currentDate)) / 86400000,
       )
     : 0;
-  const recent = [...data.payments]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 4);
+  const openPayments: OpenPayments = (
+    target,
+    tab = "expected",
+    filter = "all",
+  ) => {
+    setMonth(target);
+    setPaymentViewId((id) => id + 1);
+    setPaymentTab(tab);
+    setPaymentFilter(filter);
+    navigate("payments");
+  };
   const projectList = data.projects.filter(
     (p) =>
       (projectFilter === "all" ||
@@ -912,19 +743,27 @@ export default function App() {
         : "Этап сохранён",
     );
   }
-  function exportBackup(original = false, beforeUpdate = false) {
-    const content =
-      original || beforeUpdate
-        ? (localStorage.getItem(
-            beforeUpdate ? LEGACY_BACKUP_KEY : STORAGE_KEY,
-          ) ?? "{}")
-        : JSON.stringify(data, null, 2);
+  function exportBackup(key?: string) {
+    let content;
+    try {
+      content = key ? localStorage.getItem(key) : JSON.stringify(data, null, 2);
+    } catch {
+      notify("Хранилище браузера недоступно");
+      return;
+    }
+    if (!content) {
+      notify("Копия недоступна в этом браузере");
+      return;
+    }
     const url = URL.createObjectURL(
       new Blob([content], { type: "application/json" }),
     );
     const a = document.createElement("a");
     a.href = url;
-    a.download = `dolya-backup-${today()}.json`;
+    a.download =
+      key === REDESIGN_KEY
+        ? "dolya-before-redesign.json"
+        : `dolya-backup-${today()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     notify("Резервная копия скачана");
@@ -968,7 +807,8 @@ export default function App() {
           type="month"
           value={month}
           onChange={(e) => {
-            if (e.target.value) setMonth(e.target.value);
+            if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value))
+              setMonth(e.target.value);
           }}
         />
       </label>
@@ -1022,11 +862,13 @@ export default function App() {
                   <td className="numeric">{money(budget)}</td>
                   <td className="numeric">
                     {money(total)}
-                    <small>
-                      {p.stages.length
-                        ? "по ставкам этапов"
-                        : `${data.settings.rate}% по умолчанию`}
-                    </small>
+                    {!compact && (
+                      <small>
+                        {p.stages.length
+                          ? "по ставкам этапов"
+                          : `${data.settings.rate}% по умолчанию`}
+                      </small>
+                    )}
                   </td>
                   <td>
                     <div className="stage-meter">
@@ -1059,14 +901,16 @@ export default function App() {
                       >
                         <ArrowUpRight size={18} />
                       </button>
-                      <button
-                        className="icon-button danger-button"
-                        aria-label={`Удалить проект ${p.name}`}
-                        title="Удалить проект вместе с этапами и поступлениями"
-                        onClick={() => deleteProject(p)}
-                      >
-                        <Trash size={18} />
-                      </button>
+                      {!compact && (
+                        <button
+                          className="icon-button danger-button"
+                          aria-label={`Удалить проект ${p.name}`}
+                          title="Удалить проект вместе с этапами и поступлениями"
+                          onClick={() => deleteProject(p)}
+                        >
+                          <Trash size={18} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1102,134 +946,33 @@ export default function App() {
       >
         К содержимому
       </a>
-      <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
-        <a className="brand" href="#overview" aria-label="Доля — обзор">
-          <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-            <path d="M5 5h23L13 28H4l12-16H5z" fill="currentColor" />
-            <circle cx="26" cy="25" r="3" fill="#7a9685" />
-          </svg>
-          <span>
-            доля<span className="brand-dot">.</span>
-          </span>
-        </a>
-        <div className="workspace">
-          <div className="workspace-icon">PM</div>
-          <div>
-            <strong>{data.settings.name}</strong>
-            <small>Личная CRM</small>
-          </div>
-        </div>
-        <div className="nav-caption">Рабочее пространство</div>
-        <nav aria-label="Основная навигация">
-          {nav.map((n) => (
-            <a
-              key={n.id}
-              href={`#${n.id}`}
-              className={view === n.id ? "active" : ""}
-              aria-current={view === n.id ? "page" : undefined}
-            >
-              <n.icon
-                size={19}
-                weight={view === n.id ? "duotone" : "regular"}
-              />
-              {n.label}
-              {n.id === "payments" && overdue.length > 0 && (
-                <span
-                  className="nav-count"
-                  aria-label={`${overdue.length} ожидают получения`}
-                >
-                  {overdue.length}
-                </span>
-              )}
-            </a>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="commission-note">
-            <span className="commission-number">
-              {data.settings.rate}
-              <small>%</small>
-            </span>
-            <p>
-              Ваша доля в каждом
-              <br />
-              закрытом этапе
-            </p>
-            <button
-              onClick={() => navigate("settings")}
-              aria-label="Настроить процент бонуса"
-            >
-              <ArrowUpRight size={17} />
-            </button>
-          </div>
-          <a
-            className={`settings-link ${view === "settings" ? "active" : ""}`}
-            href="#settings"
-          >
-            <GearSix size={19} />
-            Настройки
-          </a>
-          <div className="profile">
-            <span className="profile-avatar">Я</span>
-            <div>
-              <strong>Мои финансы</strong>
-              <small>Только для меня</small>
-            </div>
-            <ShieldCheck size={18} />
-          </div>
-        </div>
-      </aside>
-      <div className="mobile-header">
-        <a href="#overview" className="brand">
-          доля.
-        </a>
-        <button
-          className="icon-button"
-          aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"}
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen(!menuOpen)}
-        >
-          {menuOpen ? <X size={24} /> : <DotsThree size={26} />}
-        </button>
-      </div>
-      {menuOpen && (
-        <button
-          className="nav-backdrop"
-          aria-label="Закрыть меню"
-          onClick={() => setMenuOpen(false)}
-        />
-      )}
+      <Navigation
+        data={data}
+        view={view}
+        overdue={overdue}
+        reminders={reminders}
+        storageError={storageError}
+        onExport={() => exportBackup(storageLocked ? STORAGE_KEY : undefined)}
+        onPayments={openPayments}
+      />
       <main
         id="main-content"
         ref={mainRef}
         tabIndex={-1}
         className="main-content"
       >
-        <header className="topline">
-          <span>
-            Личное пространство <CaretRight size={12} />{" "}
-            <strong>
-              {view === "projects"
-                ? "Проекты"
-                : view === "payments"
-                  ? "Выплаты"
-                  : view === "settings"
-                    ? "Настройки"
-                    : "Обзор"}
-            </strong>
-          </span>
-          <span className="save-status">
-            <span />
-            {storageError ? "Не сохранено" : "Сохранено в этом браузере"}
-          </span>
-        </header>
-        {storageError && (
+        {(storageError || initial.snapshotFailed) && (
           <div className="error-banner" role="alert">
             <Info size={20} />
-            <span>{storageError}</span>
+            <span>
+              {storageError ||
+                "Браузер не смог создать дополнительную копию. Скачайте данные перед изменениями."}
+            </span>
             <button
               className="text-button"
-              onClick={() => exportBackup(storageLocked)}
+              onClick={() =>
+                exportBackup(storageLocked ? STORAGE_KEY : undefined)
+              }
             >
               Скачать копию
             </button>
@@ -1257,12 +1000,9 @@ export default function App() {
             </div>
             <button
               className="text-button"
-              onClick={() => {
-                setMonth(monthOf(reminderDate));
-                setPaymentTab("expected");
-                setPaymentFilter("unpaid");
-                navigate("payments");
-              }}
+              onClick={() =>
+                openPayments(monthOf(reminderDate), "expected", "unpaid")
+              }
             >
               Посмотреть выплаты <ArrowRight size={16} aria-hidden="true" />
             </button>
@@ -1270,273 +1010,25 @@ export default function App() {
         )}
 
         {view === "overview" && (
-          <>
-            <div className="page-heading">
-              <div>
-                <div className="eyebrow">Всё, что вы заработали</div>
-                <h1>Обзор доходов</h1>
-                <p>Ваши проекты, бонусы и выплаты — в одном месте.</p>
-              </div>
-              <div className="heading-actions">
-                {monthControl}
-                <button
-                  className="button primary"
-                  onClick={() => setProjectModal("new")}
-                >
-                  <Plus size={17} />
-                  Новый проект
-                </button>
-              </div>
-            </div>
-            <section className="metrics" aria-label="Доходы за выбранный месяц">
-              <div className="metric lead">
-                <span>
-                  План дохода{" "}
-                  <Info
-                    size={14}
-                    aria-label="Оклад и бонусы всех этапов, ожидаемых в этом месяце"
-                  />
-                </span>
-                <strong>{money(forecast)}</strong>
-                <small>Оклад + все бонусы</small>
-              </div>
-              <div className="metric">
-                <span>Получено</span>
-                <strong>{money(received)}</strong>
-                <small>
-                  <span className="status-dot" />
-                  Поступления за месяц
-                </small>
-              </div>
-              <div className="metric">
-                <span>Осталось получить</span>
-                <strong>{money(toReceive)}</strong>
-                <small>Закрытые этапы и оклад</small>
-              </div>
-              <div className="metric">
-                <span>В работе и в планах</span>
-                <strong>{money(pipeline)}</strong>
-                <small>Бонусы незакрытых этапов</small>
-              </div>
-            </section>
-            <div className="overview-grid">
-              <section
-                className="panel next-payment"
-                aria-label="Ближайшая выплата"
-              >
-                <div className="section-header">
-                  <h2>Ближайшая выплата</h2>
-                  <span className="badge neutral">
-                    <CalendarBlank size={12} />1 и 15 числа
-                  </span>
-                </div>
-                <div className="next-payment-main">
-                  <div>
-                    <span className="subtle">
-                      {nextDate
-                        ? `${dateLabel(nextDate, true)} · ${Math.max(0, Math.round((Date.parse(nextDate) - Date.parse(currentDate)) / 86400000))} дн. до выплаты`
-                        : "Всё получено"}
-                    </span>
-                    <strong className="next-amount">
-                      {money(nextPayment.amount)}
-                    </strong>
-                    {nextPayment.projectedBonus > 0 && (
-                      <small className="next-forecast-caption">
-                        План с учётом незакрытых этапов
-                      </small>
-                    )}
-                  </div>
-                  <span className="payment-arrow">
-                    <ArrowDownLeft size={27} weight="light" />
-                  </span>
-                </div>
-                <div className="payday-track">
-                  {["01", "15"].map((day) => {
-                    const payoutMonth = monthOf(nextDate ?? currentDate);
-                    const date = `${payoutMonth}-${day}`;
-                    const payEntries = entries(data, payoutMonth).filter(
-                      (e) => e.date === date,
-                    );
-                    const complete =
-                      payEntries.length > 0 &&
-                      payEntries.every((e) => remaining(data, e) === 0);
-                    return (
-                      <div
-                        key={day}
-                        className={
-                          complete
-                            ? "complete"
-                            : nextDate === date
-                              ? "next"
-                              : ""
-                        }
-                      >
-                        <span className="payday-dot">
-                          {complete ? <Check size={12} /> : <span />}
-                        </span>
-                        <span>{dateLabel(date, true)}</span>
-                        <small>{complete ? "Получено" : "Выплата"}</small>
-                      </div>
-                    );
-                  })}
-                  <i />
-                </div>
-                <div className="next-breakdown">
-                  <div>
-                    <span>Фиксированная часть</span>
-                    <strong>{money(nextPayment.salary)}</strong>
-                  </div>
-                  <div>
-                    <span>Бонусы за этапы</span>
-                    <strong>{money(nextPayment.bonus)}</strong>
-                  </div>
-                  {nextPayment.projectedBonus > 0 && (
-                    <p className="next-forecast-note">
-                      <Info size={16} aria-hidden="true" />
-                      <span>
-                        Из бонусов {money(nextPayment.projectedBonus)} — прогноз
-                        по незакрытым этапам. Эти деньги станут доступны после
-                        закрытия этапов.
-                      </span>
-                    </p>
-                  )}
-                </div>
-                <button
-                  className="panel-footer-button"
-                  onClick={() => {
-                    setMonth(
-                      nextDate ? monthOf(nextDate) : monthOf(currentDate),
-                    );
-                    setPaymentTab("expected");
-                    setPaymentFilter("all");
-                    navigate("payments");
-                  }}
-                >
-                  Посмотреть состав выплаты
-                  <ArrowRight size={16} />
-                </button>
-              </section>
-              <IncomeChart
-                data={data}
-                month={month}
-                currentMonth={monthOf(currentDate)}
-                onMonth={setMonth}
-              />
-            </div>
-            {overdue.length > 0 && (
-              <button
-                className="attention-strip"
-                onClick={() => {
-                  setPaymentTab("expected");
-                  setPaymentFilter("overdue");
-                  navigate("payments");
-                }}
-              >
-                <Info size={19} />
-                <span>
-                  <strong>
-                    {money(sum(overdue.map((e) => remaining(data, e))))} ожидают
-                    получения
-                  </strong>
-                  <span>
-                    Плановая дата выплаты уже прошла. Отметьте поступление, если
-                    деньги пришли.
-                  </span>
-                </span>
-                <ArrowRight size={18} />
-              </button>
+          <Overview
+            data={data}
+            month={month}
+            currentDate={currentDate}
+            monthControl={monthControl}
+            onMonth={setMonth}
+            overdue={overdue}
+            onPayments={openPayments}
+            onNew={() => setProjectModal("new")}
+            projectTable={projectTable(
+              data.projects.filter((p) => !p.archived),
+              true,
             )}
-            <div className="lower-grid">
-              <section className="panel project-panel">
-                <div className="section-header">
-                  <h2>
-                    Мои проекты{" "}
-                    <span className="count">
-                      {data.projects.filter((p) => !p.archived).length}
-                    </span>
-                  </h2>
-                  <button
-                    className="text-button"
-                    onClick={() => navigate("projects")}
-                  >
-                    Все проекты
-                    <ArrowUpRight size={15} />
-                  </button>
-                </div>
-                {projectTable(
-                  data.projects.filter((p) => !p.archived),
-                  true,
-                )}
-              </section>
-              <section className="panel recent-panel">
-                <div className="section-header">
-                  <h2>Последние поступления</h2>
-                  <ArrowDownLeft size={19} className="muted" />
-                </div>
-                {recent.length ? (
-                  <div className="recent-list">
-                    {recent.map((p) => {
-                      const e = findEntry(data, p.entryId);
-                      return (
-                        <div className="recent-row" key={p.id}>
-                          <span className="recent-icon">
-                            <ArrowDownLeft size={17} />
-                          </span>
-                          <div>
-                            <strong>
-                              {e?.type === "salary"
-                                ? "Фиксированная часть"
-                                : e?.title || "Поступление"}
-                            </strong>
-                            <small>
-                              {dateLabel(p.date)} ·{" "}
-                              {e?.type === "salary" ? "Оклад" : "Бонус за этап"}
-                            </small>
-                          </div>
-                          <span className="recent-amount">
-                            +{money(p.amount)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="quiet-empty">
-                    Здесь появится история, когда вы отметите первую полученную
-                    выплату.
-                  </div>
-                )}
-                <button
-                  className="panel-footer-button"
-                  onClick={() => {
-                    setPaymentTab("history");
-                    navigate("payments");
-                  }}
-                >
-                  История выплат
-                  <ArrowRight size={16} />
-                </button>
-              </section>
-            </div>
-            <div className="page-footnote">
-              <ShieldCheck size={15} />
-              Личные финансы без лишнего шума.
-              <span>
-                Данные хранятся в вашем браузере ·{" "}
-                <button onClick={() => exportBackup()}>Скачать копию</button>
-              </span>
-            </div>
-          </>
+          />
         )}
-
         {view === "projects" && !selectedProject && (
           <>
             <div className="page-heading">
-              <div>
-                <div className="eyebrow">От бюджета до вашего бонуса</div>
-                <h1>Мои проекты</h1>
-                <p>Разбивайте проекты на этапы и отслеживайте свою долю.</p>
-              </div>
+              <h1>Мои проекты</h1>
               <button
                 className="button primary"
                 onClick={() => setProjectModal("new")}
@@ -1913,6 +1405,7 @@ export default function App() {
 
         {view === "payments" && (
           <PaymentsView
+            key={paymentViewId}
             data={data}
             month={month}
             currentDate={currentDate}
@@ -1930,11 +1423,7 @@ export default function App() {
         {view === "settings" && (
           <>
             <div className="page-heading">
-              <div>
-                <div className="eyebrow">Под ваш рабочий ритм</div>
-                <h1>Настройки</h1>
-                <p>Условия оплаты и сохранность ваших данных.</p>
-              </div>
+              <h1>Настройки</h1>
             </div>
             <SettingsView
               data={data}
@@ -1961,7 +1450,12 @@ export default function App() {
                   </div>
                 </div>
                 <div className="backup-actions">
-                  <button className="button" onClick={() => exportBackup()}>
+                  <button
+                    className="button"
+                    onClick={() =>
+                      exportBackup(storageLocked ? STORAGE_KEY : undefined)
+                    }
+                  >
                     <DownloadSimple size={17} />
                     Скачать копию
                   </button>
@@ -1972,10 +1466,19 @@ export default function App() {
                     <UploadSimple size={17} />
                     Восстановить
                   </button>
+                  {initial.snapshot && (
+                    <button
+                      className="button"
+                      onClick={() => exportBackup(REDESIGN_KEY)}
+                    >
+                      <DownloadSimple size={17} />
+                      Копия до редизайна
+                    </button>
+                  )}
                   {hasLegacyBackup && (
                     <button
                       className="button"
-                      onClick={() => exportBackup(false, true)}
+                      onClick={() => exportBackup(LEGACY_BACKUP_KEY)}
                     >
                       <DownloadSimple size={17} />
                       Копия до обновления
@@ -1998,7 +1501,6 @@ export default function App() {
             <div className="settings-section">
               <div>
                 <h2>Как считается доход</h2>
-                <p>Прозрачные правила без скрытых вычислений.</p>
               </div>
               <div className="settings-card rules-list">
                 <div>

@@ -131,19 +131,8 @@ export default function PaymentsView({
   return (
     <>
       <div className="page-heading">
-        <div>
-          <div className="eyebrow">От начисления до поступления</div>
-          <h1>Мои выплаты</h1>
-          <p>
-            Оклад отдельно, бонусы — по проектам. План и фактические поступления
-            за выбранный период.
-          </p>
-        </div>
-      </div>
-      <div className="payout-period-bar">
-        <div className="payout-period-picker">
-          <span>Месяц выплат</span>
-          {monthControl}
+        <h1>Мои выплаты</h1>
+        <div className="heading-actions">
           {month !== monthOf(currentDate) && (
             <button
               className="text-button"
@@ -155,8 +144,8 @@ export default function PaymentsView({
               Текущий месяц
             </button>
           )}
+          {monthControl}
         </div>
-        <p>Можно выбрать прошлый или будущий месяц</p>
       </div>
       <div className="list-toolbar payout-tabs">
         <div className="tabs" role="group" aria-label="Представление выплат">
@@ -255,10 +244,10 @@ export default function PaymentsView({
       )}
       <p className="payout-period-note">
         {allMonths
-          ? "Просроченные начисления за все месяцы. Фильтр источника применяется; выбранный месяц и диапазон дат не ограничивают задолженность."
+          ? "Показана задолженность за все месяцы по выбранному источнику."
           : history
             ? "История учитывает дату фактического поступления, в том числе выплаты по плану прошлых месяцев."
-            : "План учитывает плановую дату. «Получено по плану» включает все поступления по этим начислениям, даже если деньги пришли в другом месяце."}
+            : "В плане выплаты сгруппированы по дате начисления. В «Получено по плану» входят и деньги, пришедшие в другом месяце."}
       </p>
       <section
         className="metrics project-metrics payout-metrics"

@@ -2,3 +2,9 @@ node_modules/
 dist/
 test-results/
 *.tsbuildinfo
+
+# skills:start
+/.agents/skills/frontend-design
+/.agents/skills/impeccable
+/.agents/skills/ui-ux-pro-max
+# skills:end
