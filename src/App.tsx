@@ -32,6 +32,8 @@ import {
 import {
   COLORS,
   bonus,
+  stageExtrasTotal,
+  stageReward,
   dateLabel,
   emptyData,
   findEntry,
@@ -323,12 +325,14 @@ function StageForm({
   project,
   existing,
   rate,
+  paid,
   onSave,
   onClose,
 }: {
   project: Project;
   existing?: Stage;
   rate: number;
+  paid: number;
   onSave: (s: Stage) => void;
   onClose: () => void;
 }) {
@@ -342,6 +346,31 @@ function StageForm({
     existing?.status ?? "active",
   );
   const [closedDate, setClosedDate] = useState(existing?.closedDate || today());
+  const [extras, setExtras] = useState(() =>
+    (existing?.extras ?? []).map((extra) => ({
+      ...extra,
+      amount: String(extra.amount),
+      key: id(),
+    })),
+  );
+  const [error, setError] = useState("");
+  const reward = bonus({ amount: Number(amount), rate: Number(percent) });
+  const items = extras.map((extra) => ({
+    name: extra.name.trim(),
+    amount: Number(extra.amount),
+  }));
+  const additional = stageExtrasTotal({ extras: items });
+  const total = round(reward + additional);
+  const locked = paid > 0;
+  function changeExtra(
+    key: string,
+    change: { name?: string; amount?: string },
+  ) {
+    setExtras((rows) =>
+      rows.map((row) => (row.key === key ? { ...row, ...change } : row)),
+    );
+    setError("");
+  }
   return (
     <Modal
       title={existing ? "Редактировать этап" : "Новый этап"}
@@ -352,6 +381,20 @@ function StageForm({
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
+          if (items.some((extra) => !extra.name)) {
+            setError("Укажите название каждой доплаты.");
+            return;
+          }
+          if (total < paid) {
+            setError(
+              "Итог по этапу не может быть меньше уже полученной суммы.",
+            );
+            return;
+          }
+          if (total > 1e12) {
+            setError("Итог по этапу превышает допустимую сумму.");
+            return;
+          }
           onSave({
             id: existing?.id ?? id(),
             name: name.trim(),
@@ -360,12 +403,14 @@ function StageForm({
             dueDate,
             status,
             closedDate: status === "closed" ? closedDate : "",
+            ...(items.length && { extras: items }),
           });
         }}
       >
         <label>
           Название этапа
           <input
+            disabled={locked}
             required
             autoFocus
             maxLength={100}
@@ -378,6 +423,7 @@ function StageForm({
           <label>
             Бюджет этапа, ₽
             <input
+              disabled={locked}
               required
               type="number"
               min="0.01"
@@ -391,6 +437,7 @@ function StageForm({
           <label>
             Ваша доля, %
             <input
+              disabled={locked}
               required
               type="number"
               min="0"
@@ -401,18 +448,97 @@ function StageForm({
             />
           </label>
         </div>
+        <fieldset className="stage-extras">
+          <legend>Доплаты и компенсации</legend>
+          {extras.map((extra, index) => (
+            <div className="extra-row" key={extra.key}>
+              <label>
+                Название
+                <input
+                  required
+                  autoFocus={!extra.name}
+                  maxLength={100}
+                  aria-label={`Название доплаты ${index + 1}`}
+                  placeholder="Например, подписка или тестирование"
+                  value={extra.name}
+                  onChange={(e) =>
+                    changeExtra(extra.key, { name: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Сумма, ₽
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  max="1000000000"
+                  step="0.01"
+                  aria-label={`Сумма доплаты ${index + 1}, ₽`}
+                  value={extra.amount}
+                  onChange={(e) =>
+                    changeExtra(extra.key, { amount: e.target.value })
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                className="icon-button danger-button"
+                aria-label={`Удалить доплату ${index + 1}`}
+                onClick={() => {
+                  setExtras((rows) =>
+                    rows.filter((row) => row.key !== extra.key),
+                  );
+                  setError("");
+                }}
+              >
+                <Trash size={17} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="button compact"
+            onClick={() =>
+              setExtras((rows) => [
+                ...rows,
+                { name: "", amount: "", key: id() },
+              ])
+            }
+          >
+            <Plus size={16} />
+            Добавить доплату
+          </button>
+        </fieldset>
         <div className="bonus-preview">
-          <span>Ваш бонус с этапа</span>
-          <strong>
-            {money(
-              round(((Number(amount) || 0) * (Number(percent) || 0)) / 100),
+          <div>
+            <span>
+              {extras.length ? "Итого к начислению" : "Ваш бонус с этапа"}
+            </span>
+            {extras.length > 0 && (
+              <small>
+                Бонус {money(reward)} + доплаты {money(additional)}
+              </small>
             )}
-          </strong>
+            {locked && <small>Уже получено {money(paid)}</small>}
+          </div>
+          <strong>{money(total)}</strong>
         </div>
+        {locked && (
+          <p className="field-hint">
+            По этому этапу уже есть поступления. Можно менять доплаты.
+          </p>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="form-grid">
           <label>
             Плановое закрытие
             <input
+              disabled={locked}
               required
               type="date"
               value={dueDate}
@@ -422,6 +548,7 @@ function StageForm({
           <label>
             Статус
             <select
+              disabled={locked}
               value={status}
               onChange={(e) => setStatus(e.target.value as StageStatus)}
             >
@@ -435,6 +562,7 @@ function StageForm({
           <label>
             Фактическая дата закрытия
             <input
+              disabled={locked}
               required
               type="date"
               max={today()}
@@ -442,7 +570,7 @@ function StageForm({
               onChange={(e) => setClosedDate(e.target.value)}
             />
             <span className="field-hint">
-              Бонус ожидается{" "}
+              Выплата ожидается{" "}
               {closedDate
                 ? dateLabel(nextPayday(closedDate), true)
                 : "после выбора даты"}{" "}
@@ -739,7 +867,7 @@ export default function App() {
     setStageModal(null);
     notify(
       stage.status === "closed"
-        ? "Этап закрыт, бонус добавлен к выплате"
+        ? "Этап закрыт, вознаграждение добавлено к выплате"
         : "Этап сохранён",
     );
   }
@@ -840,7 +968,7 @@ export default function App() {
           <tbody>
             {list.slice(0, compact ? 4 : undefined).map((p) => {
               const budget = sum(p.stages.map((s) => s.amount));
-              const total = sum(p.stages.map(bonus));
+              const total = sum(p.stages.map(stageReward));
               const paid = sum(p.stages.map((s) => paidFor(data, s.id)));
               const closed = p.stages.filter(
                 (s) => s.status === "closed",
@@ -865,7 +993,7 @@ export default function App() {
                     {!compact && (
                       <small>
                         {p.stages.length
-                          ? "по ставкам этапов"
+                          ? "с учётом доплат"
                           : `${data.settings.rate}% по умолчанию`}
                       </small>
                     )}
@@ -1184,8 +1312,10 @@ export default function App() {
               </div>
               <div className="metric">
                 <span>Моя доля за проект</span>
-                <strong>{money(sum(selectedProject.stages.map(bonus)))}</strong>
-                <small>По ставке каждого этапа</small>
+                <strong>
+                  {money(sum(selectedProject.stages.map(stageReward)))}
+                </strong>
+                <small>Бонусы и доплаты за этапы</small>
               </div>
               <div className="metric">
                 <span>Получено бонусов</span>
@@ -1214,7 +1344,7 @@ export default function App() {
                       <tr>
                         <th>Этап</th>
                         <th className="numeric">Бюджет</th>
-                        <th className="numeric">Мой бонус</th>
+                        <th className="numeric">Вознаграждение</th>
                         <th>Статус</th>
                         <th>Дата выплаты</th>
                         <th>Действие</th>
@@ -1241,8 +1371,13 @@ export default function App() {
                             </td>
                             <td className="numeric">{money(s.amount)}</td>
                             <td className="numeric">
-                              {money(bonus(s))}
+                              {money(stageReward(s))}
                               <small>{s.rate}% от бюджета</small>
+                              {s.extras?.map((extra, i) => (
+                                <small className="stage-extra" key={i}>
+                                  {extra.name} +{money(extra.amount)}
+                                </small>
+                              ))}
                             </td>
                             <td>
                               <span
@@ -1299,51 +1434,49 @@ export default function App() {
                                     Получено
                                   </span>
                                 )}
+                                <button
+                                  className="icon-button"
+                                  aria-label={`Редактировать этап ${s.name}`}
+                                  onClick={() =>
+                                    setStageModal({
+                                      project: selectedProject,
+                                      stage: s,
+                                    })
+                                  }
+                                >
+                                  <PencilSimple size={16} />
+                                </button>
                                 {!paid && (
-                                  <>
-                                    <button
-                                      className="icon-button"
-                                      aria-label={`Редактировать этап ${s.name}`}
-                                      onClick={() =>
-                                        setStageModal({
-                                          project: selectedProject,
-                                          stage: s,
-                                        })
-                                      }
-                                    >
-                                      <PencilSimple size={16} />
-                                    </button>
-                                    <button
-                                      className="icon-button"
-                                      aria-label={`Удалить этап ${s.name}`}
-                                      onClick={() =>
-                                        setConfirmation({
-                                          title: `Удалить этап «${s.name}»?`,
-                                          description:
-                                            "Бюджет и бонус этого этапа будут исключены из проекта. Полученных выплат у этапа нет.",
-                                          action: () => {
-                                            setData((d) => ({
-                                              ...d,
-                                              projects: d.projects.map((p) =>
-                                                p.id === selectedProject.id
-                                                  ? {
-                                                      ...p,
-                                                      stages: p.stages.filter(
-                                                        (stage) =>
-                                                          stage.id !== s.id,
-                                                      ),
-                                                    }
-                                                  : p,
-                                              ),
-                                            }));
-                                            notify("Этап удалён");
-                                          },
-                                        })
-                                      }
-                                    >
-                                      <Trash size={16} />
-                                    </button>
-                                  </>
+                                  <button
+                                    className="icon-button"
+                                    aria-label={`Удалить этап ${s.name}`}
+                                    onClick={() =>
+                                      setConfirmation({
+                                        title: `Удалить этап «${s.name}»?`,
+                                        description:
+                                          "Бюджет и бонус этого этапа будут исключены из проекта. Полученных выплат у этапа нет.",
+                                        action: () => {
+                                          setData((d) => ({
+                                            ...d,
+                                            projects: d.projects.map((p) =>
+                                              p.id === selectedProject.id
+                                                ? {
+                                                    ...p,
+                                                    stages: p.stages.filter(
+                                                      (stage) =>
+                                                        stage.id !== s.id,
+                                                    ),
+                                                  }
+                                                : p,
+                                            ),
+                                          }));
+                                          notify("Этап удалён");
+                                        },
+                                      })
+                                    }
+                                  >
+                                    <Trash size={16} />
+                                  </button>
                                 )}
                               </div>
                             </td>
@@ -1375,8 +1508,7 @@ export default function App() {
             <div className="project-footer">
               <p>
                 <Info size={16} />
-                Этапы с полученными выплатами защищены от изменения. Сначала
-                отмените поступление в истории выплат.
+                После первого поступления в этапе можно менять только доплаты.
               </p>
               <button
                 className="text-button"
@@ -1554,6 +1686,7 @@ export default function App() {
           project={stageModal.project}
           existing={stageModal.stage}
           rate={data.settings.rate}
+          paid={stageModal.stage ? paidFor(data, stageModal.stage.id) : 0}
           onSave={updateStage}
           onClose={() => setStageModal(null)}
         />

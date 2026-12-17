@@ -318,7 +318,7 @@ export default function PaymentsView({
                   <small>
                     {group.id === "salary"
                       ? "Фиксированная часть"
-                      : "Бонусы за этапы"}
+                      : "Бонусы и доплаты за этапы"}
                     {group.project?.archived ? " · проект в архиве" : ""}
                   </small>
                 </div>

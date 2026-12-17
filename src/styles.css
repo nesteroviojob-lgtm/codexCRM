@@ -1722,7 +1722,7 @@ textarea {
     content: "Бюджет";
   }
   .stages-table td:nth-child(3):before {
-    content: "Мой бонус";
+    content: "Вознаграждение";
   }
   .stages-table td:nth-child(4):before {
     content: "Статус";
@@ -2273,4 +2273,33 @@ textarea {
     transition: none !important;
     animation: none !important;
   }
+}
+
+.stage-extras {
+  border: 0;
+  display: grid;
+  gap: 12px;
+}
+.stage-extras legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.stage-extras > button {
+  justify-self: start;
+}
+.extra-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(95px, 30%) 36px;
+  gap: 8px;
+  align-items: end;
+}
+.extra-row .icon-button {
+  margin-bottom: 4px;
+}
+.bonus-preview small {
+  color: inherit;
+}
+.stage-extra {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

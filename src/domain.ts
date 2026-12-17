@@ -1,4 +1,8 @@
 export type StageStatus = "planned" | "active" | "closed";
+export interface StageExtra {
+  name: string;
+  amount: number;
+}
 export interface Stage {
   id: string;
   name: string;
@@ -7,6 +11,7 @@ export interface Stage {
   dueDate: string;
   status: StageStatus;
   closedDate: string;
+  extras?: StageExtra[];
 }
 export interface Project {
   id: string;
@@ -74,7 +79,12 @@ export const money = (n: number) =>
   }).format(n);
 export const round = (n: number) =>
   Math.round((n + Number.EPSILON) * 100) / 100;
-export const bonus = (stage: Stage) => round((stage.amount * stage.rate) / 100);
+export const bonus = (stage: Pick<Stage, "amount" | "rate">) =>
+  round((stage.amount * stage.rate) / 100);
+export const stageExtrasTotal = (stage: Pick<Stage, "extras">) =>
+  round((stage.extras ?? []).reduce((total, extra) => total + extra.amount, 0));
+export const stageReward = (stage: Stage) =>
+  round(bonus(stage) + stageExtrasTotal(stage));
 export const today = () =>
   new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Tomsk",
@@ -139,7 +149,7 @@ export function entries(data: Data, month: string): Entry[] {
       date: nextPayday(
         stage.status === "closed" ? stage.closedDate : stage.dueDate,
       ),
-      amount: bonus(stage),
+      amount: stageReward(stage),
       eligible: stage.status === "closed",
       type: "bonus" as const,
       projectId: project.id,
@@ -484,6 +494,20 @@ export function parseBackup(raw: string): Data {
         (s.status === "closed"
           ? !validDate(s.closedDate) || s.closedDate > today()
           : s.closedDate !== "")
+      )
+        return bad();
+      if (
+        s.extras !== undefined &&
+        (!Array.isArray(s.extras) ||
+          s.extras.some(
+            (extra: StageExtra) =>
+              !extra ||
+              !text(extra.name) ||
+              !extra.name.trim() ||
+              !number(extra.amount) ||
+              extra.amount <= 0,
+          ) ||
+          !number(stageReward(s)))
       )
         return bad();
       ids.add(s.id);

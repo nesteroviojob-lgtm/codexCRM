@@ -514,3 +514,32 @@ describe("Напоминания за два дня", () => {
     expect(e.amount).toBe(12600);
   });
 });
+
+describe("Доплаты к этапу", () => {
+  it("добавляет фиксированные суммы к бонусу и сохраняет старое поступление", () => {
+    const { d, s } = fixture();
+    s.status = "closed";
+    s.closedDate = today();
+    const previous = registerPayment(
+      d,
+      entries(d, monthOf(nextPayday(today()))).find((e) => e.id === s.id)!,
+      12600,
+      today(),
+    );
+    const loaded = parseBackup(JSON.stringify(previous));
+    const stage = loaded.projects[0].stages[0];
+    stage.extras = [
+      { name: "Подписка", amount: 1250.25 },
+      { name: "Тестирование", amount: 3000 },
+    ];
+    const month = monthOf(nextPayday(today()));
+    const restored = parseBackup(JSON.stringify(loaded));
+    const entry = entries(restored, month).find((e) => e.id === s.id)!;
+    expect(entry.amount).toBe(16850.25);
+    expect(remaining(restored, entry)).toBe(4250.25);
+    expect(restored.payments).toEqual(previous.payments);
+    expect(incomeForMonth(restored, month, "plan").bonus).toBe(16850.25);
+    stage.extras[0].amount = -10;
+    expect(() => parseBackup(JSON.stringify(loaded))).toThrow();
+  });
+});
